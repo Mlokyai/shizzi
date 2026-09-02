@@ -63,7 +63,11 @@ class TetherSession(private val context: Context) {
         vpn.follow(group)
 
         preferTestNetworks()
+
         restartDownstream()
+
+        Thread.sleep(1500L)
+        preferTestNetworks()
 
         verifyUpstream(name)
         SessionLog.info("upstream verified: $name is sole upstream")
