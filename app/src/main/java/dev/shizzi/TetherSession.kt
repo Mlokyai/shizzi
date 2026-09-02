@@ -129,12 +129,44 @@ return status()
         }
     }
 
-    private fun preferTestNetworks() {
-        val api = TetheringPreferenceApi(context)
-        runCatching { api.setPreferTestNetworks(false) }
-            .onFailure { SessionLog.warn("could not clear the stale test-network preference: ${it.message}") }
-        api.setPreferTestNetworks(true)
+private fun preferTestNetworks() {
+    val api = TetheringPreferenceApi(context)
+
+    val cleared = runCatching {
+        api.setPreferTestNetworks(false)
+    }.onFailure {
+        SessionLog.warn(
+            "could not clear stale test-network preference: ${it.message}"
+        )
     }
+
+    if (cleared.isSuccess) {
+        val deadline = System.currentTimeMillis() + 6_000L
+
+        while (System.currentTimeMillis() < deadline) {
+            val upstreams = runCatching {
+                inspector.observe().interfaceNames
+            }.getOrDefault(emptyList())
+
+            val staleTestTuns = upstreams.filter {
+                it.startsWith("testtun")
+            }
+
+            if (staleTestTuns.isEmpty()) {
+                SessionLog.info("old test-network upstream cleared")
+                break
+            }
+
+            SessionLog.info(
+                "waiting for stale upstream to clear: $staleTestTuns"
+            )
+
+            Thread.sleep(500L)
+        }
+    }
+
+    api.setPreferTestNetworks(true)
+}
 
     private fun restartDownstream() {
         val control = DownstreamControl(context)
