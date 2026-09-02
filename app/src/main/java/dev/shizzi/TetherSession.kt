@@ -65,7 +65,7 @@ for (attempt in 1..3) {
 
     if (attempt < 3) {
         SessionLog.info("cleaning stale upstream before retry")
-        Thread.sleep(4000L)
+        Thread.sleep(1000L)
     }
 }
 
@@ -260,7 +260,7 @@ return status()
 
         const val TUN_MTU = 1500
         const val AVAILABILITY_TIMEOUT_MS = 10_000
-        const val UPSTREAM_SETTLE_MS = 20_000L
+        const val UPSTREAM_SETTLE_MS = 5_000L
         const val UPSTREAM_POLL_MS = 500L
 
         const val DOWNSTREAM_SETTLE_MS = 10_000L
