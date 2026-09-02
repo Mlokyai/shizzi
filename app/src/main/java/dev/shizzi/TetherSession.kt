@@ -228,7 +228,7 @@ class TetherSession(private val context: Context) {
 
         const val TUN_MTU = 1500
         const val AVAILABILITY_TIMEOUT_MS = 10_000
-        const val UPSTREAM_SETTLE_MS = 8_000L
+        const val UPSTREAM_SETTLE_MS = 20_000L
         const val UPSTREAM_POLL_MS = 500L
 
         const val DOWNSTREAM_SETTLE_MS = 10_000L
