@@ -37,17 +37,48 @@ class TetherSession(private val context: Context) {
                 "contract ${TetherService.CONTRACT_VERSION}",
         )
 
-        return runCatching { bringUp() }
-            .getOrElse { failure ->
-                Log.e(TAG, "start failed", failure)
-                SessionLog.error(
-                    "start failed: ${failure.javaClass.simpleName}: ${failure.message}",
-                )
-                stop()
-                state = SessionState.ERROR
-                detail = "${failure.javaClass.simpleName}: ${failure.message}"
-                status()
-            }
+var lastFailure: Throwable? = null
+
+for (attempt in 1..3) {
+    state = SessionState.STARTING
+
+    val result = runCatching { bringUp() }
+
+    if (result.isSuccess) {
+        if (attempt > 1) {
+            SessionLog.info("session started successfully on attempt $attempt")
+        }
+        return result.getOrThrow()
+    }
+
+    val failure = result.exceptionOrNull()!!
+    lastFailure = failure
+
+    Log.e(TAG, "start attempt $attempt failed", failure)
+
+    SessionLog.warn(
+        "start attempt $attempt failed: " +
+            "${failure.javaClass.simpleName}: ${failure.message}",
+    )
+
+    stop()
+
+    if (attempt < 3) {
+        SessionLog.info("cleaning stale upstream before retry")
+        Thread.sleep(4000L)
+    }
+}
+
+val failure = lastFailure!!
+
+state = SessionState.ERROR
+detail = "${failure.javaClass.simpleName}: ${failure.message}"
+
+SessionLog.error(
+    "start failed after 3 attempts: $detail",
+)
+
+return status()
     }
 
     private fun bringUp(): String {
@@ -65,10 +96,7 @@ class TetherSession(private val context: Context) {
         preferTestNetworks()
 
         restartDownstream()
-
-        Thread.sleep(1500L)
-        preferTestNetworks()
-
+        
         verifyUpstream(name)
         SessionLog.info("upstream verified: $name is sole upstream")
 
