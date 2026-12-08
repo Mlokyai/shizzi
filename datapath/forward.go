@@ -77,26 +77,33 @@ func forwardTCP(request *tcp.ForwarderRequest, dialer *net.Dialer) {
 	go relay(client, upstream)
 }
 
-// relay copies bytes both ways until either side finishes, then closes both.
-//
-// Half-close is deliberately not propagated: a client that shuts down its write
-// side still expects to read the response, but tracking that per direction adds
-// state this prototype does not need. Both sides close when either completes.
+// relay preserves TCP half-close: EOF in one direction sends FIN to that
+// destination without discarding the reply in the reverse direction.
+// A real copy error closes both sockets to unblock the other goroutine.
 func relay(client, upstream net.Conn) {
 	defer client.Close()
 	defer upstream.Close()
 
-	done := make(chan struct{}, 2)
+	done := make(chan error, 2)
+	copyDirection := func(dst, src net.Conn) {
+		_, err := io.Copy(dst, src)
+		if err == nil {
+			if half, ok := dst.(interface{ CloseWrite() error }); ok {
+				err = half.CloseWrite()
+			} else {
+				// A connection without half-close support must be closed.
+				err = dst.Close()
+			}
+		}
+		done <- err
+	}
+	go copyDirection(upstream, client)
+	go copyDirection(client, upstream)
 
-	go func() {
-		io.Copy(upstream, client)
-		done <- struct{}{}
-	}()
-	go func() {
-		io.Copy(client, upstream)
-		done <- struct{}{}
-	}()
-
+	if err := <-done; err != nil {
+		client.Close()
+		upstream.Close()
+	}
 	<-done
 }
 
