@@ -36,8 +36,8 @@ class SessionResources(
         val name = created.interfaceName
         testNetworkApi.setupTestNetwork(name, dnsServers, lifetimeToken)
 
-        network = awaitAvailability(name, availabilityTimeoutMs)
         requestKeepAlive()
+        network = awaitAvailability(name, availabilityTimeoutMs)
         return name
     }
 
