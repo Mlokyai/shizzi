@@ -37,48 +37,17 @@ class TetherSession(private val context: Context) {
                 "contract ${TetherService.CONTRACT_VERSION}",
         )
 
-var lastFailure: Throwable? = null
-
-for (attempt in 1..3) {
-    state = SessionState.STARTING
-
-    val result = runCatching { bringUp() }
-
-    if (result.isSuccess) {
-        if (attempt > 1) {
-            SessionLog.info("session started successfully on attempt $attempt")
-        }
-        return result.getOrThrow()
-    }
-
-    val failure = result.exceptionOrNull()!!
-    lastFailure = failure
-
-    Log.e(TAG, "start attempt $attempt failed", failure)
-
-    SessionLog.warn(
-        "start attempt $attempt failed: " +
-            "${failure.javaClass.simpleName}: ${failure.message}",
-    )
-
-    stop()
-
-    if (attempt < 3) {
-        SessionLog.info("cleaning stale upstream before retry")
-        Thread.sleep(1000L)
-    }
-}
-
-val failure = lastFailure!!
-
-state = SessionState.ERROR
-detail = "${failure.javaClass.simpleName}: ${failure.message}"
-
-SessionLog.error(
-    "start failed after 3 attempts: $detail",
-)
-
-return status()
+        return runCatching { bringUp() }
+            .getOrElse { failure ->
+                Log.e(TAG, "start failed", failure)
+                SessionLog.error(
+                    "start failed: ${failure.javaClass.simpleName}: ${failure.message}",
+                )
+                stop()
+                state = SessionState.ERROR
+                detail = "${failure.javaClass.simpleName}: ${failure.message}"
+                status()
+            }
     }
 
     private fun bringUp(): String {
@@ -94,9 +63,8 @@ return status()
         vpn.follow(group)
 
         preferTestNetworks()
-
         restartDownstream()
-        
+
         verifyUpstream(name)
         SessionLog.info("upstream verified: $name is sole upstream")
 
@@ -129,44 +97,12 @@ return status()
         }
     }
 
-private fun preferTestNetworks() {
-    val api = TetheringPreferenceApi(context)
-
-    val cleared = runCatching {
-        api.setPreferTestNetworks(false)
-    }.onFailure {
-        SessionLog.warn(
-            "could not clear stale test-network preference: ${it.message}"
-        )
+    private fun preferTestNetworks() {
+        val api = TetheringPreferenceApi(context)
+        runCatching { api.setPreferTestNetworks(false) }
+            .onFailure { SessionLog.warn("could not clear the stale test-network preference: ${it.message}") }
+        api.setPreferTestNetworks(true)
     }
-
-    if (cleared.isSuccess) {
-        val deadline = System.currentTimeMillis() + 6_000L
-
-        while (System.currentTimeMillis() < deadline) {
-            val upstreams = runCatching {
-                inspector.observe().interfaceNames
-            }.getOrDefault(emptyList())
-
-            val staleTestTuns = upstreams.filter {
-                it.startsWith("testtun")
-            }
-
-            if (staleTestTuns.isEmpty()) {
-                SessionLog.info("old test-network upstream cleared")
-                break
-            }
-
-            SessionLog.info(
-                "waiting for stale upstream to clear: $staleTestTuns"
-            )
-
-            Thread.sleep(500L)
-        }
-    }
-
-    api.setPreferTestNetworks(true)
-}
 
     private fun restartDownstream() {
         val control = DownstreamControl(context)
@@ -292,7 +228,7 @@ private fun preferTestNetworks() {
 
         const val TUN_MTU = 1500
         const val AVAILABILITY_TIMEOUT_MS = 10_000
-        const val UPSTREAM_SETTLE_MS = 5_000L
+        const val UPSTREAM_SETTLE_MS = 8_000L
         const val UPSTREAM_POLL_MS = 500L
 
         const val DOWNSTREAM_SETTLE_MS = 10_000L
