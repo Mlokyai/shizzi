@@ -30,6 +30,7 @@ const nicID tcpip.NICID = 1
 type Session struct {
 	stack   *stack.Stack
 	binding *networkBinding
+	udp     *udpMapper
 }
 
 // Start builds a netstack over tunFD, already open, and attaches it to the TUN.
@@ -77,12 +78,12 @@ func Start(tunFD int, mtu int) (*Session, error) {
 	})
 
 	binding := &networkBinding{}
-	installForwarders(netStack, &net.Dialer{
+	udp := installForwarders(netStack, &net.Dialer{
 		Timeout: dialTimeout,
 		Control: binding.control,
-	})
+	}, binding.handle.Load)
 
-	return &Session{stack: netStack, binding: binding}, nil
+	return &Session{stack: netStack, binding: binding, udp: udp}, nil
 }
 
 // SetNetwork pins every subsequent dial to a handle from
@@ -99,13 +100,23 @@ func (s *Session) SetNetwork(handle int64) {
 	if s.binding == nil {
 		return
 	}
+	// Preserve active UDP mappings when the watchdog repeats the same handle.
+	if s.binding.handle.Load() == uint64(handle) {
+		return
+	}
 	s.binding.set(uint64(handle))
+	if s.udp != nil {
+		s.udp.retireAll()
+	}
 }
 
 // Stop tears the netstack down. It does not close the TUN fd.
 func (s *Session) Stop() {
 	if s.stack == nil {
 		return
+	}
+	if s.udp != nil {
+		s.udp.close()
 	}
 	s.stack.Close()
 	s.stack = nil
